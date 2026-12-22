@@ -7,7 +7,7 @@ Data: 22/12/2026. Estat: proposta sobre paper. No hi ha res modelat, comprat ni 
 ## Requisits
 
 - 50 × 40 cm de planta i 60 cm d'alçada.
-- 2 ventiladors, 1 calefactor, 2 llums, 1 bomba.
+- 2 ventiladors, 2 llums, 1 bomba i 1 calefactor opcional.
 - Cables amagats, compartiment per a l'aigua i compartiment per a la PCB.
 - Sostre extraïble amb pas de corrent per contacte.
 - 5 unitats per a beta testers. Màxim 150 € per unitat, idealment 100 €.
@@ -17,7 +17,7 @@ Data: 22/12/2026. Estat: proposta sobre paper. No hi ha res modelat, comprat ni 
 
 | Zona | Alçada | Contingut |
 |---|---|---|
-| Sostre | 70 mm | 2 barres LED, ventilador d'extracció, contactes |
+| Sostre | 70 mm | 2 barres LED, 2 ventiladors d'extracció, contactes |
 | Cambra | 390 mm | Plantes, sensors, mòdul de calor |
 | Base | 140 mm | Dipòsit a l'esquerra, compartiment sec a la dreta |
 
@@ -28,33 +28,66 @@ Data: 22/12/2026. Estat: proposta sobre paper. No hi ha res modelat, comprat ni 
 - **Compartiment sec:** envà complet entre aigua i electrònica, PCB sobre separadors i cap forat al sostre del compartiment. Els cables entren amb un bucle de degoteig.
 - **Material imprès:** PETG. Res imprès en contacte amb el calefactor.
 
+## Components triats
+
+Cal comprar-ne un de cada i mesurar-lo abans de fer les 5 unitats.
+
+| Funció | Model | Dades del venedor |
+|---|---|---|
+| Calefactor | PTC aïllat amb ventilador, 12 V 50 W, 87,5 × 60 × 42 mm (Yidu MZ60-FJ50-12V-JY o equivalent) | Aletes sense tensió, cables separats per al calefactor i el ventilador, forats a 75 × 40 mm |
+| Fusible tèrmic | Cantherm SDF DF077S, 77 °C, 10 A | S'ha de crimpar, no soldar. Confirmar l'ús en contínua |
+| Llums | Tira Ledbox SMD2835 de 12 V, 4000 K, IP65 (ref. LD1050332) sobre perfil d'alumini | 18 W/m, CRI 85, es talla cada 25 mm |
+| Bomba | Elecrow de 5 V sense escombretes, submergible | Fins a 200 L/h, elevació de 0,4 a 1,5 m, de 3,5 a 9 V |
+| Extracció | 2 × Arctic P12 PWM PST de 120 mm | 95,7 m³/h i 0,08 A cadascun |
+
+- **Llums:** 4 trams de 40 cm, 2 per barra. Són 1,6 m i 29 W. Cada rotllo de 5 m dona per a 3 unitats. Estimació de 150 a 200 µmol/m²/s, suficient per a planters, enciam i aromàtiques, però no per a tomàquets.
+- **Bomba:** l'aigua ha de pujar uns 35 cm. Un pols de 5 s pot ser massa per a un test petit: cal mesurar els ml per segon i ajustar la durada.
+- **Calefactor:** el fabricant no diu la temperatura de la superfície i avisa que no hi pot degotar aigua. Va sota una visera, dins d'un conducte metàl·lic, i el seu ventilador ha de continuar girant una estona després d'apagar-lo.
+
+## Calefactor opcional
+
+Decidit el 22/12/2026: el calefactor és un extra, no part de la versió base.
+
+| | Base | Amb calefactor |
+|---|---|---|
+| Consum estimat | 39 W (3,3 A) | 89 W (7,4 A) |
+| Font de 12 V | 5 A | 10 A |
+
+- **Mateixa PCB i mateixa estructura.** La base deixa lliures els connectors i els forats del mòdul, per poder-lo afegir després.
+- **Detecció:** la NTC va amb el mòdul de calor. Si la placa no la detecta, el firmware bloqueja la sortida del calefactor i la web no l'ha de mostrar.
+- **Afegir-lo després obliga a canviar la font** per la de 10 A i el fusible d'entrada. S'ha d'indicar a la tapa del connector.
+- **La primera unitat el porta**, per validar les dues versions.
+- **Sense mòdul no hi ha ventilador interior:** els extractors giren al mínim de tant en tant per moure l'aire.
+
 ## Calor i aire
 
-Els dos ventiladors tenen funcions diferents:
+- **Escalfar:** el ventilador del mòdul fa circular l'aire interior. Els extractors estan aturats.
+- **Refrigerar:** els dos ventiladors de 120 mm extreuen pel sostre. L'aire entra per una reixa baixa amb malla, d'almenys 200 cm² en total.
 
-1. **Recirculació:** fa passar l'aire interior pel calefactor. No porta aire fred de fora quan s'està escalfant.
-2. **Extracció:** al sostre, amb una entrada d'aire passiva a baix.
+Pèrdues estimades de la cambra: 4,8 W/°C (U de 3,9 al policarbonat i 5,5 al metacrilat, +25 % per juntes). Amb 50 W, el calefactor hauria de donar uns 10 °C més que l'habitació.
 
-Estimacions, a validar amb la primera unitat:
+Graus per sobre de l'habitació, suposant que el cabal real és la meitat del nominal:
 
-| Càlcul | Resultat |
-|---|---|
-| Pèrdues de la cambra (U de 3,9 al policarbonat i 5,5 al metacrilat, +25 % per juntes) | uns 4,8 W/°C |
-| Calefactor de 50 W | uns 10 °C per sobre de l'habitació |
-| Extracció a 20 m³/h (la meitat del cabal nominal) amb 30 W de llums | uns 3 °C per sobre de l'habitació |
-| El mateix amb 100 W més de sol directe | uns 11 °C per sobre de l'habitació |
+| Extracció | Llums (30 W) | Llums i 100 W de sol | Llums i 200 W de sol |
+|---|---|---|---|
+| 1 × 80 mm (proposta anterior) | 2,6 | 11 | 20 |
+| 2 × 80 mm | 1,6 | 7 | 12 |
+| 1 × 120 mm | 1,4 | 6 | 11 |
+| **2 × 120 mm** | **0,8** | **3,5** | **6** |
 
-Un ventilador no pot baixar de la temperatura de l'habitació. A l'estiu, l'hivernacle no pot estar a ple sol.
+Un ventilador no pot baixar de la temperatura de l'habitació. A l'estiu:
 
-**Calefactor:** els PTC de 12 V i 50 W poden arribar a uns 200 °C a la superfície segons el model. Va dins d'un conducte metàl·lic, amb reixa i amb un fusible tèrmic en sèrie que talli encara que falli el firmware o el MOSFET.
+- Fora del sol directe.
+- Llums encesos de nit o a primera hora, quan fa menys calor.
+- Per fer al firmware: apagar els llums si la temperatura passa del màxim.
 
 ## Alimentació
 
 | Càrrega | Tensió | Potència |
 |---|---|---|
 | Calefactor PTC | 12 V | 50 W |
-| 2 barres LED | 12 V | 30 W |
-| 2 ventiladors de 80 mm PWM | 12 V | 3 W |
+| 2 barres LED | 12 V | 29 W |
+| 2 extractors de 120 mm i ventilador del mòdul | 12 V | 4 W |
 | Bomba | 5 V | 2 W |
 | ESP32-S3, sensors i pèrdues | 3,3 V / 5 V | 4 W |
 | **Total** | | **uns 89 W (7,4 A a 12 V)** |
@@ -72,8 +105,8 @@ Connector magnètic de molla de 8 contactes, com a mínim de 2 A cadascun:
 | 1, 2 | +12 V del sostre |
 | 3 | GND |
 | 4, 5 | Retorn LED 1 i LED 2 |
-| 6 | PWM del ventilador |
-| 7 | Tacòmetre |
+| 6 | PWM dels 2 extractors |
+| 7 | Tacòmetre (del primer extractor) |
 | 8 | Detecció de sostre posat |
 
 - La part exposada de la base no té tensió si el sostre no hi és: un interruptor d'estat sòlid només activa els 12 V amb la detecció tancada.
@@ -83,7 +116,7 @@ Connector magnètic de molla de 8 contactes, com a mínim de 2 A cadascun:
 ## PCB
 
 - **Mòdul:** ESP32-S3-WROOM-1 (N8). USB natiu, sense xip USB-sèrie.
-- **Entrada:** 12 V, fusible de 10 A, protecció de polaritat inversa i TVS.
+- **Entrada:** 12 V, fusible de 10 A (5 A a la versió base), protecció de polaritat inversa i TVS.
 - **Reguladors:** commutats, 12 V a 5 V i 5 V a 3,3 V.
 - **Sortides:** MOSFET SMD de nivell lògic especificats a 3,3 V o menys. Els IRLZ44N de la v1 no garanteixen la resistència a 3,3 V.
 - **Muntatge:** la fàbrica solda tot l'SMD. A mà només connectors, portafusibles i borns.
@@ -91,9 +124,9 @@ Connector magnètic de molla de 8 contactes, com a mínim de 2 A cadascun:
 
 | Funció | GPIO | | Funció | GPIO |
 |---|---|---|---|---|
-| Humitat del sòl (ADC1) | 4 | | PWM recirculació | 14 |
-| Nivell d'aigua | 5 | | PWM extracció | 18 |
-| NTC del calefactor (ADC1) | 6 | | Tacòmetre 1 / 2 | 15 / 16 |
+| Humitat del sòl (ADC1) | 4 | | Ventilador del calefactor | 14 |
+| Nivell d'aigua | 5 | | PWM extractors | 18 |
+| NTC del calefactor (ADC1) | 6 | | Tacòmetre extractor | 15 |
 | I2C SDA / SCL | 8 / 9 | | Sostre posat | 17 |
 | Calefactor | 10 | | LED verd: connectat | 21 |
 | Bomba | 11 | | LED groc: connectant | 47 |
@@ -112,23 +145,25 @@ Estimació pròpia, amb una part dels preus contrastats a botigues el 22/12/2026
 | Planxes de la base i el sostre | 16 |
 | 2 barres LED | 14 |
 | Contactes, imants, connectors, cable i cargols | 13 |
-| Calefactor, conducte i fusible tèrmic | 12 |
+| Calefactor amb ventilador, conducte i fusible tèrmic | 16 |
 | PETG | 12 |
 | Sensors | 10 |
-| 2 ventiladors | 10 |
-| Bomba i tubs | 5 |
+| 2 extractors de 120 mm | 17 |
+| Bomba i tubs | 9 |
 | Columnes d'alumini | 5 |
 | Recipient d'aigua | 4 |
-| **Total** | **161** |
+| **Total** | **176** |
 
-| Retall | Estalvi | Què es perd |
+Aquest total és el de la versió completa, amb calefactor. Sense calefactor i amb la font de 5 A s'estalvien 24 €.
+
+| Versió | Amb calefactor | Base, sense calefactor |
 |---|---|---|
-| Connector normal al sostre, sense imants | 6 € | S'ha d'endollar a mà |
-| Porta de policarbonat | 5 € | No es veuen bé les plantes |
-| Sense sensor de llum | 3 € | Els llums van només per horari |
-| Sense calefactor, amb una font de 5 A | 20 € | No escalfa a l'hivern |
+| Sense retalls | 176 € | 152 € |
+| Connector normal al sostre, sense imants (−6 €) | 170 € | 146 € |
+| A més, porta de policarbonat (−5 €) | 165 € | 141 € |
+| A més, sense sensor de llum (−3 €) | 162 € | 138 € |
 
-Amb els dos primers retalls queda a 150 €. Amb tots, a 127 €. Els 100 € no són realistes amb aquesta mida.
+Els 100 € no són realistes amb aquesta mida.
 
 ## Pendent abans de donar cap unitat
 
@@ -139,7 +174,7 @@ Amb els dos primers retalls queda a 150 €. Amb tots, a 127 €. Els 100 € no
 
 ## Ordre de treball
 
-1. Triar calefactor, barres LED i bomba concrets, i comprar-ne un de cada.
+1. Comprar un component de cada i mesurar-ne mides, consum i temperatura.
 2. Model 3D de l'estructura (build123d, exportat a STEP i STL).
 3. Esquema i PCB a KiCad, amb la mida del compartiment ja fixada.
 4. Muntar una sola unitat i mesurar-ne temperatura, consum i fuites.
