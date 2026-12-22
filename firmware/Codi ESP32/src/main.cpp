@@ -10,6 +10,8 @@
 #include <HTTPUpdate.h>
 #include <WiFiClientSecure.h>
 #include <esp_task_wdt.h>
+#include <esp_timer.h>
+#include "seguretat.h"
 
 #define WDT_TIMEOUT 15
 
@@ -157,13 +159,63 @@ unsigned long wateringStart     = 0;
 unsigned long lastWateringEnd   = 0;
 bool          manualPulseActive = false;
 
+// Seguretat: el control local funciona encara que no hi hagi Wi-Fi ni núvol
+const long     WIFI_RETRY_INTERVAL   = 30000;
+const long     BME_RETRY_INTERVAL    = 30000;
+const int      PORTAL_TIMEOUT_S      = 180;
+const uint32_t MAX_SENSE_CONTROL     = 30000;  // si el bucle es bloqueja més d'això, calefactor a 0
+const uint8_t  BME_REG_CTRL_MEAS     = 0xF4;
+const uint8_t  BME_MODE_NORMAL       = 0x03;
+
+GuardiaTemperatura guardiaTemp;
+GuardiaBomba       guardiaBomba;
+portMUX_TYPE       muxBomba      = portMUX_INITIALIZER_UNLOCKED;
+volatile uint32_t  ultimControl  = 0;
+uint8_t            bmeAddr       = 0x76;
+unsigned long      lastBmeTry    = 0;
+unsigned long      lastWifiTry   = 0;
+String             avisPendent   = "";  // s'envia quan hi hagi connexió
+
 int parseHour(String timeStr) {
   return (timeStr.length() >= 2) ? timeStr.substring(0, 2).toInt() : 8;
 }
 
-void sendLog(const String& missatge) {
-  if (WiFi.status() != WL_CONNECTED) return;
+// Cada petició té un temps màxim curt i reinicia el watchdog, perquè un tall
+// d'Internet (amb el Wi-Fi viu) no acabi reiniciant la placa.
+void preparaHttp(HTTPClient& http) {
+  esp_task_wdt_reset();
+  http.setConnectTimeout(4000);
+  http.setTimeout(4000);
+}
+
+// Únic punt que toca el pin de la bomba, juntament amb la guàrdia de sota
+void setPump(bool on) {
+  portENTER_CRITICAL(&muxBomba);
+  if (on) guardiaBomba.encen(millis());
+  else    guardiaBomba.apaga();
+  digitalWrite(PIN_PUMP_LED, on ? HIGH : LOW);
+  portEXIT_CRITICAL(&muxBomba);
+}
+
+// S'executa cada 100 ms des d'un temporitzador, independent de loop():
+// talla la bomba i el calefactor encara que una petició HTTP tingui el bucle aturat.
+void guardiaActuadors(void*) {
+  portENTER_CRITICAL(&muxBomba);
+  if (guardiaBomba.excedida(millis())) {
+    guardiaBomba.apaga();
+    digitalWrite(PIN_PUMP_LED, LOW);
+  }
+  portEXIT_CRITICAL(&muxBomba);
+
+  if ((int32_t)(millis() - ultimControl) > (int32_t)MAX_SENSE_CONTROL) {
+    ledcWrite(PWM_CH_HEATER, 0);
+  }
+}
+
+bool sendLog(const String& missatge) {
+  if (WiFi.status() != WL_CONNECTED) return false;
   HTTPClient http;
+  preparaHttp(http);
   http.begin(String(serverUrl) + "/log");
   http.addHeader("Content-Type", "application/json");
   http.addHeader("X-Auth-Token", API_TOKEN);
@@ -174,8 +226,9 @@ void sendLog(const String& missatge) {
   serializeJson(doc, body);
   Serial.print("📝 Log: ");
   Serial.println(missatge);
-  http.POST(body);
+  bool enviat = (http.POST(body) == 200);
   http.end();
+  return enviat;
 }
 
 // Avisa al Worker que apagui manual_pump a la BBDD.
@@ -183,6 +236,7 @@ void sendLog(const String& missatge) {
 void resetPumpCloud() {
   if (WiFi.status() != WL_CONNECTED) return;
   HTTPClient http;
+  preparaHttp(http);
   http.begin(String(serverUrl) + "/actuator-reset");
   http.addHeader("Content-Type", "application/json");
   http.addHeader("X-Auth-Token", API_TOKEN);
@@ -199,15 +253,82 @@ void resetPumpCloud() {
 void setPWM(int fan_pwm, int heater_pwm) {
   int c_fan    = constrain(fan_pwm,    0, 255);
   int c_heater = constrain(heater_pwm, 0, 255);
+  // Sense temperatura fiable, o massa calenta, el calefactor no s'encén en cap mode
+  if (!guardiaTemp.calefactorPermes()) c_heater = 0;
   ledcWrite(PWM_CH_FAN,    c_fan);
   ledcWrite(PWM_CH_HEATER, c_heater);
   currentFanPct    = (c_fan    * 100) / 255;
   currentHeaterPct = (c_heater * 100) / 255;
 }
 
+// Comprova que el BME280 respon i està mesurant. La llibreria no avisa si falla l'I2C:
+// retorna un valor qualsevol, i un sensor que s'ha reiniciat dona una temperatura fixa creïble.
+bool bmeOperatiu() {
+  Wire.beginTransmission(bmeAddr);
+  Wire.write(BME_REG_CTRL_MEAS);
+  if (Wire.endTransmission() != 0) return false;
+  if (Wire.requestFrom(bmeAddr, (uint8_t)1) != 1) return false;
+  return (Wire.read() & 0x03) == BME_MODE_NORMAL;
+}
+
+bool iniciaBme() {
+  if (bme.begin(0x76)) { bmeAddr = 0x76; return true; }
+  if (bme.begin(0x77)) { bmeAddr = 0x77; return true; }
+  return false;
+}
+
+void llegeixTemperatura() {
+  if (!bmeFound && millis() - lastBmeTry >= BME_RETRY_INTERVAL) {
+    lastBmeTry = millis();
+    bmeFound   = iniciaBme();
+  }
+
+  bool  ok = bmeFound && bmeOperatiu();
+  float t  = ok ? bme.readTemperature() : 0.0f;
+  float h  = ok ? bme.readHumidity()    : 0.0f;
+  ok = ok && bmeOperatiu();  // també després, per si ha fallat a mitja lectura
+
+  guardiaTemp.actualitza(ok, t);
+  if (ok && guardiaTemp.fallades == 0) {
+    currentTemp = t;
+    currentHum  = h;
+  }
+  if (!guardiaTemp.valida) bmeFound = false;  // el tornarem a inicialitzar
+
+  // Només avisem quan canvia l'estat
+  static bool avisatSensor = false, avisatSobretemp = false;
+  if (guardiaTemp.fallades >= MAX_FALLADES && !avisatSensor) {
+    avisatSensor = true;
+    avisPendent  = "⚠️ Sensor de temperatura sense resposta. Calefactor bloquejat.";
+  } else if (guardiaTemp.valida && avisatSensor) {
+    avisatSensor = false;
+    avisPendent  = "✅ Sensor de temperatura recuperat.";
+    pid.reset();
+  }
+  if (guardiaTemp.sobretemp != avisatSobretemp) {
+    avisatSobretemp = guardiaTemp.sobretemp;
+    avisPendent = avisatSobretemp
+      ? "⚠️ Massa calor (" + String(currentTemp, 1) + "°C). Calefactor bloquejat."
+      : "✅ Temperatura segura. Calefactor desbloquejat.";
+  }
+}
+
+void mantenWiFi() {
+  if (WiFi.status() == WL_CONNECTED) {
+    lastWifiTry = millis();
+    return;
+  }
+  if (millis() - lastWifiTry >= WIFI_RETRY_INTERVAL) {
+    lastWifiTry = millis();
+    WiFi.disconnect();
+    WiFi.reconnect();
+  }
+}
+
 void checkFirmwareUpdate() {
   if (WiFi.status() != WL_CONNECTED) return;
   HTTPClient http;
+  preparaHttp(http);
   http.begin(updateCheckUrl);
   http.addHeader("Content-Type", "application/json");
   JsonDocument doc;
@@ -222,6 +343,9 @@ void checkFirmwareUpdate() {
       WiFiClientSecure client;
       client.setInsecure();
       httpUpdate.setFollowRedirects(HTTPC_STRICT_FOLLOW_REDIRECTS);
+      // La descàrrega bloqueja el bucle: res encès mentre dura
+      setPump(false);
+      setPWM(0, 0);
       esp_task_wdt_delete(NULL);
       httpUpdate.update(client, resp["bin_url"].as<String>());
       esp_task_wdt_add(NULL);
@@ -233,6 +357,7 @@ void checkFirmwareUpdate() {
 void sendDataToCloud() {
   if (WiFi.status() != WL_CONNECTED) return;
   HTTPClient http;
+  preparaHttp(http);
   http.begin(String(serverUrl) + "/upload");
   http.addHeader("Content-Type", "application/json");
   http.addHeader("X-Auth-Token", API_TOKEN);
@@ -254,6 +379,7 @@ void sendDataToCloud() {
 void getConfigFromCloud() {
   if (WiFi.status() != WL_CONNECTED) return;
   HTTPClient http;
+  preparaHttp(http);
   http.begin(String(serverUrl) + "/config?device_id=" + String(DEVICE_ID) + "&nocache=" + String(millis()));
   http.addHeader("X-Auth-Token", API_TOKEN);
 
@@ -273,6 +399,9 @@ void getConfigFromCloud() {
       if (nouMode != prevState.mode) {
         pid.reset();
         setPWM(0, 0);
+        setPump(false);  // un pols a mitges no pot sobreviure al canvi de mode
+        wateringActive    = false;
+        manualPulseActive = false;
         logMode        = (nouMode == "MANUAL") ? "🎛️ Activat mode manual" : "⚡ Activat mode automàtic";
         prevState.mode = nouMode;
       }
@@ -317,7 +446,12 @@ void getConfigFromCloud() {
 
 void runControl() {
   struct tm timeinfo;
-  int currentHour = getLocalTime(&timeinfo) ? timeinfo.tm_hour : 12;
+  int currentHour = getLocalTime(&timeinfo, 10) ? timeinfo.tm_hour : 12;
+
+  ultimControl = millis();
+
+  // Sense temperatura vàlida o massa calor: tallem ja, sense esperar el pròxim PID
+  if (!guardiaTemp.calefactorPermes() && currentHeaterPct > 0) setPWM(0, 0);
 
   // Mode manual: apliquem directament el que diu la config
   if (config.mode == "MANUAL") {
@@ -329,7 +463,7 @@ void runControl() {
       manualPulseActive = true;
       wateringActive    = true;
       wateringStart     = millis();
-      digitalWrite(PIN_PUMP_LED, HIGH);
+      setPump(true);
       sendLog("💧 Reg manual iniciat (5 s)");
     }
     if (manualPulseActive && wateringActive) {
@@ -337,7 +471,7 @@ void runControl() {
         wateringActive    = false;
         manualPulseActive = false;
         config.man_pump   = false;  // evita re-trigger fins que la web enviï un nou true
-        digitalWrite(PIN_PUMP_LED, LOW);
+        setPump(false);
         sendLog("💧 Reg manual acabat");
         resetPumpCloud();
       }
@@ -350,7 +484,8 @@ void runControl() {
     lastPidRun = millis();
 
     float setpoint = (config.target_t_min + config.target_t_max) / 2.0f;
-    float output   = pid.compute(setpoint, currentTemp);
+    // Sense sensor no hi ha control possible: calefactor a 0 i ventilació al màxim
+    float output   = guardiaTemp.valida ? pid.compute(setpoint, currentTemp) : pid.OUT_MIN;
 
     Serial.printf("🌡 PID · SP=%.1f  T=%.1f  err=%.2f  out=%.1f\n",
                   setpoint, currentTemp, setpoint - currentTemp, output);
@@ -368,7 +503,7 @@ void runControl() {
       // Llindar de -10 per no activar el ventilador amb errors mínims
       int pwm = (int)(-output);
       setPWM(pwm, 0);
-      if (!prevState.fan) {
+      if (!prevState.fan && guardiaTemp.valida) {
         sendLog("💨 Temperatura alta (" + String(currentTemp, 1) + "°C, SP " +
                 String(setpoint, 1) + "°C). Ventilador al " + String(pwm * 100 / 255) + "%");
         prevState.fan    = true;
@@ -393,14 +528,14 @@ void runControl() {
       if (currentSoilPct < config.target_soil_min) {
         estatReg = 1;
         wateringStart = now;
-        digitalWrite(PIN_PUMP_LED, HIGH);
+        setPump(true);
         sendLog("💧 Sòl sec (" + String(currentSoilPct) + "%). Iniciant reg.");
       }
       break;
 
     case 1:
       if (now - wateringStart >= WATERING_DURATION) {
-        digitalWrite(PIN_PUMP_LED, LOW);
+        setPump(false);
         lastWateringEnd = now;
         estatReg = 2;
         sendLog("⏳ Pols acabat. Esperant que l'aigua filtri...");
@@ -416,7 +551,7 @@ void runControl() {
           // Encara sec: tornem a regar directament sense esperar
           estatReg = 1;
           wateringStart = now;
-          digitalWrite(PIN_PUMP_LED, HIGH);
+          setPump(true);
           sendLog("💧 Encara està sec (" + String(currentSoilPct) + "%). Nou pols de reg.");
         }
       }
@@ -453,7 +588,7 @@ void setup() {
   // Bomba i llums: on/off simple
   pinMode(PIN_PUMP_LED, OUTPUT);
   pinMode(PIN_GROW_LED, OUTPUT);
-  digitalWrite(PIN_PUMP_LED, LOW);
+  setPump(false);
   digitalWrite(PIN_GROW_LED, LOW);
 
   // Ventilador i calefactor: PWM via LEDC
@@ -463,19 +598,33 @@ void setup() {
   ledcAttachPin(PIN_HEATER, PWM_CH_HEATER);
   setPWM(0, 0);
 
+  // Guàrdia independent del bucle, activa abans de qualsevol cosa que pugui bloquejar
+  const esp_timer_create_args_t guardiaArgs = { .callback = &guardiaActuadors, .name = "guardia" };
+  esp_timer_handle_t guardiaTimer;
+  ESP_ERROR_CHECK(esp_timer_create(&guardiaArgs, &guardiaTimer));
+  ESP_ERROR_CHECK(esp_timer_start_periodic(guardiaTimer, 100000));
+
   pinMode(PIN_SOIL, INPUT);
-  wifiManager.autoConnect("HIVERNACLE-SETUP");
+
+  // Si ja hi ha una xarxa guardada (p. ex. el router triga a tornar després d'un tall de llum),
+  // el portal es tanca sol i seguim en local. Sense cap xarxa guardada, el portal espera.
+  WiFi.mode(WIFI_STA);
+  if (wifiManager.getWiFiIsSaved()) wifiManager.setConfigPortalTimeout(PORTAL_TIMEOUT_S);
+  if (!wifiManager.autoConnect("HIVERNACLE-SETUP")) {
+    Serial.println("⚠️ Sense Wi-Fi: seguim amb el control local");
+    WiFi.mode(WIFI_STA);
+  }
   configTime(gmtOffset_sec, daylightOffset_sec, ntpServer);
   Wire.begin();
 
-  if (bme.begin(0x76) || bme.begin(0x77)) bmeFound = true;
+  bmeFound = iniciaBme();
   if (veml.begin()) {
     vemlFound = true;
     veml.setGain(VEML7700_GAIN_1);
     veml.setIntegrationTime(VEML7700_IT_800MS);
   }
 
-  Serial.println("✅ SISTEMA CONNECTAT I LLEST");
+  Serial.println("✅ SISTEMA LLEST");
   esp_task_wdt_init(WDT_TIMEOUT, true);
   esp_task_wdt_add(NULL);
 }
@@ -483,15 +632,10 @@ void setup() {
 void loop() {
   esp_task_wdt_reset();
 
-  if (WiFi.status() != WL_CONNECTED) {
-    WiFi.disconnect();
-    WiFi.reconnect();
-    delay(5000);
-    return;
-  }
+  mantenWiFi();
 
   // Lectura de sensors
-  if (bmeFound)  { currentTemp = bme.readTemperature(); currentHum = bme.readHumidity(); }
+  llegeixTemperatura();
   if (vemlFound)   currentLux  = veml.readLux();
 
   // Filtre exponencial pel sensor de sòl per suavitzar pics de soroll analògic
@@ -500,8 +644,12 @@ void loop() {
   smoothedSoil  = (rawSoil * 0.05) + (smoothedSoil * 0.95);
   currentSoilPct = (int)smoothedSoil;
 
-  if (millis() - lastCloudReceived > GET_CONFIG_FROM_CLOUD) {
+  // Primer el control, amb la lectura acabada de fer; la xarxa, que pot bloquejar, després
+  runControl();
+
+  if (WiFi.status() == WL_CONNECTED && millis() - lastCloudReceived > GET_CONFIG_FROM_CLOUD) {
     getConfigFromCloud();
+    if (avisPendent.length() > 0 && sendLog(avisPendent)) avisPendent = "";
     lastCloudReceived = millis();
     if (millis() - lastCloudSend > SEND_DATA_TO_CLOUD) {
       sendDataToCloud();
@@ -510,6 +658,5 @@ void loop() {
     }
   }
 
-  runControl();
   delay(200);
 }
