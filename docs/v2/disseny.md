@@ -21,7 +21,7 @@ Data: 22/12/2026. Estat: proposta sobre paper. No hi ha res modelat, comprat ni 
 | Cambra | 390 mm | Plantes, sensors, mòdul de calor |
 | Base | 140 mm | Dipòsit a l'esquerra, compartiment sec a la dreta |
 
-- **Esquelet:** la base i el sostre són dues caixes, unides per 4 columnes de tub quadrat d'alumini de 20 × 20 mm. Els cables i el tub de reg pugen per dins de les columnes del darrere.
+- **Esquelet:** la base i el sostre són dues caixes, unides per 4 columnes de tub quadrat d'alumini de 20 × 20 mm. Al darrere, el tub de reg puja per la columna esquerra i els cables per la dreta: mai comparteixen columna.
 - **Peces impreses:** cantonades, guies dels panells, suports i tapes, totes de menys de 220 mm. Les parets grans no s'imprimeixen: són planxa tallada.
 - **Panells:** policarbonat cel·lular de 4 mm als laterals, al darrere i al sostre. Porta frontal de metacrilat de 3 mm.
 - **Aigua:** recipient alimentari comercial d'uns 4 L dins d'un calaix frontal. No s'imprimeix, perquè les peces FDM solen filtrar.
@@ -41,8 +41,40 @@ Cal comprar-ne un de cada i mesurar-lo abans de fer les 5 unitats.
 | Extracció | 2 × Arctic P12 PWM PST de 120 mm | 95,7 m³/h i 0,08 A cadascun |
 
 - **Llums:** 4 trams de 40 cm, 2 per barra. Són 1,6 m i 29 W. Cada rotllo de 5 m dona per a 3 unitats. Estimació de 150 a 200 µmol/m²/s, suficient per a planters, enciam i aromàtiques, però no per a tomàquets.
-- **Bomba:** l'aigua ha de pujar uns 35 cm. Un pols de 5 s pot ser massa per a un test petit: cal mesurar els ml per segon i ajustar la durada.
+- **Bomba:** l'aigua ha de pujar uns 35 cm. Cal mesurar els ml per segon i ajustar la durada del pols (vegeu «Reg»).
 - **Calefactor:** el fabricant no diu la temperatura de la superfície i avisa que no hi pot degotar aigua. Va sota una visera, dins d'un conducte metàl·lic, i el seu ventilador ha de continuar girant una estona després d'apagar-lo.
+
+## Reg
+
+Degoteig amb una sortida per test i retorn del sobrant al dipòsit.
+
+1. **Dipòsit:** bomba submergida al recipient de 4 L. El calaix s'estira uns 15 cm per omplir-lo sense desconnectar res. Per netejar-lo del tot, el tub i el cable es desendollen.
+2. **Pujada:** tub de silicona per dins de la columna esquerra del darrere, sense unions amagades.
+3. **Repartidor:** tub horitzontal al fons, d'uns 10 mm de diàmetre interior i amb 6 sortides, sobre suports d'alçada ajustable. Cap unió ni sortida per sobre del mòdul de calor. L'aigua no arriba al sostre.
+4. **Sortides:** tubs prims de la mateixa longitud, cadascun amb una pinça per ajustar-lo o tancar-lo. Una piqueta deixa la punta a l'aire, per sobre de la terra.
+5. **Safata:** recull el sobrant i el torna al dipòsit per gravetat a través d'una malla. El desguàs és a l'esquerra, sobre el dipòsit, i mai sobre el compartiment sec.
+
+El repartidor ample i les sortides estretes i iguals fan que tots els tests rebin una quantitat semblant. Els degotadors de jardí normals no serveixen: necessiten més pressió de la que fa la bomba.
+
+### Tests o jardinera
+
+| | Tests separats (per defecte) | Jardinera única |
+|---|---|---|
+| Mida màxima | 14 cm de diàmetre i uns 16 cm d'alt | 44 × 22 cm, o 44 × 32 cm sense calefactor |
+| Quantitat | 5 amb calefactor, 6 sense | 1 |
+| Sortides | Una per test, la resta tancades | Totes obertes i repartides al llarg |
+
+- La jardinera ha de tenir forats de drenatge i anar sobre la mateixa safata. No cal cap peça diferent.
+- Amb tests, les plantes han de tenir necessitats d'aigua semblants: hi ha un sol sensor. Va al test que s'assequi més de pressa.
+- La PCB reserva un connector per a un segon sensor de sòl.
+
+### Quantitats i seguretat
+
+Estimacions a mesurar: de 25 a 35 ml per sortida en cada pols de 5 s, i d'una a dues setmanes d'autonomia.
+
+- **Bomba aturada:** les sortides són més altes que el dipòsit, així que l'aigua del tub hi torna i no fa sifó.
+- **Dipòsit buit:** el sensor de nivell bloqueja la bomba i s'envia un avís.
+- **Sensor de sòl avariat:** es pot llegir com a terra seca. Per fer al firmware: màxim de polsos seguits, i avís si la humitat no puja després de regar.
 
 ## Calefactor opcional
 
@@ -132,6 +164,7 @@ Connector magnètic de molla de 8 contactes, com a mínim de 2 A cadascun:
 | Bomba | 11 | | LED groc: connectant | 47 |
 | Llum 1 / 2 | 12 / 13 | | LED vermell: sense connexió | 48 |
 | Botó (arrencada / esborrar Wi-Fi) | 0 | | USB D− / D+ | 19 / 20 |
+| Humitat del sòl 2, reserva (ADC1) | 7 | | | |
 
 ## Cost estimat per unitat (sèrie de 5)
 
@@ -150,18 +183,19 @@ Estimació pròpia, amb una part dels preus contrastats a botigues el 22/12/2026
 | Sensors | 10 |
 | 2 extractors de 120 mm | 17 |
 | Bomba i tubs | 9 |
+| Safata, repartidor i pinces | 6 |
 | Columnes d'alumini | 5 |
 | Recipient d'aigua | 4 |
-| **Total** | **176** |
+| **Total** | **182** |
 
 Aquest total és el de la versió completa, amb calefactor. Sense calefactor i amb la font de 5 A s'estalvien 24 €.
 
 | Versió | Amb calefactor | Base, sense calefactor |
 |---|---|---|
-| Sense retalls | 176 € | 152 € |
-| Connector normal al sostre, sense imants (−6 €) | 170 € | 146 € |
-| A més, porta de policarbonat (−5 €) | 165 € | 141 € |
-| A més, sense sensor de llum (−3 €) | 162 € | 138 € |
+| Sense retalls | 182 € | 158 € |
+| Connector normal al sostre, sense imants (−6 €) | 176 € | 152 € |
+| A més, porta de policarbonat (−5 €) | 171 € | 147 € |
+| A més, sense sensor de llum (−3 €) | 168 € | 144 € |
 
 Els 100 € no són realistes amb aquesta mida.
 
@@ -170,7 +204,7 @@ Els 100 € no són realistes amb aquesta mida.
 - Identitat i token propis per aparell, fora del binari. Ara el binari de l'OTA porta el `DEVICE_ID` i el token de la v1.
 - Sessió d'usuari de veritat a l'API. Ara es refia del `user_id` que envia el navegador.
 - Canviar l'`API_TOKEN` actual, que és dins del repositori.
-- Límit de polsos de reg seguits: un sensor de sòl desconnectat es pot llegir com a terra seca.
+- Límit de polsos de reg seguits al firmware (vegeu «Reg»).
 
 ## Ordre de treball
 
